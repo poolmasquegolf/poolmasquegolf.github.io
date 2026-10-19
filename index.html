@@ -291,6 +291,19 @@ function cierreDe(j){
   return d;
 }
 const inscripcionAbierta = j => j.estado === 'abierta' && new Date() < cierreDe(j);
+
+/** Control manual de la administración sobre altas y bajas:
+ *  auto      → según calendario (abierta hasta el viernes a la hora fijada)
+ *  forzada   → abierta aunque haya pasado el plazo (cierre propio = fin del día de la jornada)
+ *  bloqueada → cerrada aunque siga en plazo (estado 'cerrada') */
+function modoInscripcion(j){
+  if (j.estado === 'cerrada') return 'bloqueada';
+  if (j.estado === 'abierta' && j.cierre) return 'forzada';
+  return 'auto';
+}
+/** Cierre automático del viernes, ignorando cualquier cierre propio. */
+const cierreAuto = j => cierreDe({ ...j, cierre:null });
+const hhmm = d => `${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`;
 const suspendida = j => j.estado === 'suspendida';
 
 /** Fecha de hoy en horario local, no en UTC. */
@@ -403,8 +416,13 @@ function vJornada(){
     <div class="eyebrow">${esc(j.id)} · Temporada ${esc(j.temporada)}</div>
     <div class="fecha">${fechaLarga(j.fecha)}</div>
     <div class="muted small" style="margin-top:12px">
-      ${abierta ? `Inscripciones abiertas hasta el ${DIAS[cierre.getDay()]} ${cierre.getDate()} a las ${String(cierre.getHours()).padStart(2,'0')}:${String(cierre.getMinutes()).padStart(2,'0')}`
-                : 'Inscripciones cerradas'}
+      ${(() => {
+        const modo = modoInscripcion(j);
+        if (abierta && modo === 'forzada') return 'Inscripciones reabiertas por la organización: puedes apuntarte o darte de baja';
+        if (abierta) return `Inscripciones abiertas hasta el ${DIAS[cierre.getDay()]} ${cierre.getDate()} a las ${hhmm(cierre)}`;
+        if (modo === 'bloqueada') return 'Inscripciones cerradas por la organización';
+        return 'Inscripciones cerradas';
+      })()}
     </div>
   </div>
 
@@ -1055,6 +1073,19 @@ function vAdmin(){
     </div>
     <p class="small muted" style="margin:12px 0 0">Suspéndela si cae en festivo en Madrid. Desaparece de las
       inscripciones y no cuenta para la general; puedes reactivarla desde el calendario.</p>
+    ${(j.estado === 'abierta' || j.estado === 'cerrada') ? (() => {
+      const modo = modoInscripcion(j), ca = cierreAuto(j), ab = inscripcionAbierta(j);
+      const plazo = `${DIAS[ca.getDay()]} ${ca.getDate()} a las ${hhmm(ca)}`;
+      return `<hr class="rule">
+      <label class="field" for="selModo">Inscripciones (altas y bajas)</label>
+      <select id="selModo" onchange="cambiarModoInscripcion('${esc(j.id)}', this.value)">
+        <option value="auto" ${modo==='auto'?'selected':''}>Automático — hasta el ${plazo}</option>
+        <option value="forzada" ${modo==='forzada'?'selected':''}>Desbloqueadas — aunque haya pasado el plazo</option>
+        <option value="bloqueada" ${modo==='bloqueada'?'selected':''}>Bloqueadas — aunque siga en plazo</option>
+      </select>
+      <div class="${ab?'note':'warn'}" style="margin-top:10px">Ahora mismo las jugadoras
+        ${ab ? '<strong>pueden</strong> apuntarse y darse de baja' : '<strong>no pueden</strong> apuntarse ni darse de baja'}.</div>`;
+    })() : ''}
   </div>` : ''}
 
   <details class="acc"><summary>Jugadoras <span class="mono muted">${S.jugadoras.length}</span></summary><div>
@@ -1132,6 +1163,20 @@ function vAdmin(){
   const sel = document.getElementById('selJA');
   sel.onchange = () => previaHandicaps(sel.value);
   previaHandicaps(sel.value);
+}
+
+async function cambiarModoInscripcion(id, modo){
+  const j = S.jornadas.find(x => x.id === id);
+  if (!j) return;
+  const cambios = modo === 'bloqueada' ? { estado:'cerrada', cierre:null }
+    : modo === 'forzada' ? { estado:'abierta', cierre:new Date(j.fecha + 'T23:59:00').toISOString() }
+    : { estado:'abierta', cierre:null };
+  const { error } = await db.from('jornadas').update(cambios).eq('id', id);
+  if (error){ aviso('No se pudo cambiar el estado de las inscripciones', 'err'); return render(); }
+  Object.assign(j, cambios);
+  S.vista = 'admin'; render();
+  aviso(modo === 'bloqueada' ? 'Inscripciones bloqueadas'
+      : modo === 'forzada' ? 'Inscripciones desbloqueadas' : 'Inscripciones en automático');
 }
 
 async function suspenderJornada(id){
