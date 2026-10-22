@@ -260,6 +260,13 @@ function hcpJuego(hcpExacto, campo){
   return Math.round(hcpExacto * (campo.slope/113) + (Number(campo.cr) - campo.par));
 }
 
+/** Hándicap con el que juega el grupo: el exacto redondeado al entero (x,5 sube; acuerdo del grupo). */
+function hcpRedondeado(hcpExacto){
+  if (hcpExacto == null || hcpExacto === '') return null;
+  const h = Number(hcpExacto);
+  return Math.sign(h) * Math.round(Math.abs(h) + 1e-9);
+}
+
 /* ============================================================
    Estado
    ============================================================ */
@@ -831,7 +838,7 @@ function htmlJornada(){
         <td class="pos ${i===0?'p1':''}">${i+1}</td>
         <td class="name">${esc(t.nombre)}${t.foto_url?` <a href="${esc(t.foto_url)}" target="_blank" rel="noopener" class="small muted">ver tarjeta</a>`:''}</td>
         <td class="num mono">${t.hcp_exacto!=null?Number(t.hcp_exacto).toFixed(1):'—'}</td>
-        <td class="num mono">${t.hcp_juego ?? '—'}</td>
+        <td class="num mono">${hcpRedondeado(t.hcp_exacto) ?? '—'}</td>
         <td class="num"><span class="circled">${t.puntos}</span></td>
       </tr>`).join('')}</tbody>
     </table></div>
