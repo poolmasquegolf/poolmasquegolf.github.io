@@ -1127,13 +1127,49 @@ async function entrarAdmin(){
   S.admin = true; S.vista = 'admin'; render();
 }
 
+/** Control de coherencia de los hándicaps:
+ *  - cada jornada del historial debe partir del hándicap con el que acabó la anterior,
+ *  - el último hándicap del historial debe coincidir con el hándicap actual,
+ *  - toda tarjeta con puntos de una jornada procesada debe tener su revisión. */
+function comprobarHandicaps(){
+  const avisos = [];
+  const orden = Object.fromEntries(S.jornadas.map(j => [j.id, j.fecha]));
+  const f1 = x => Number(x).toFixed(1).replace('.',',');
+  for (const p of S.jugadoras){
+    const hs = S.historial.filter(h => h.jugadora === p.id)
+      .sort((a,b) => (orden[a.jornada]||a.jornada) < (orden[b.jornada]||b.jornada) ? -1 : 1);
+    let prev = Number(p.hcp_inicial);
+    for (const h of hs){
+      if (Math.abs(Number(h.hcp_antes) - prev) > 1e-6)
+        avisos.push(`${corto(p)} · ${h.jornada}: empezó con ${f1(h.hcp_antes)} y debía empezar con ${f1(prev)}`);
+      prev = Number(h.hcp_despues);
+    }
+    if (Math.abs(Number(p.hcp_exacto) - prev) > 1e-6)
+      avisos.push(`${corto(p)}: tiene ${f1(p.hcp_exacto)} y según su historial debería tener ${f1(prev)}`);
+  }
+  for (const j of S.jornadas.filter(x => x.estado === 'procesada')){
+    const sin = S.tarjetas.filter(t => t.jornada === j.id && t.puntos != null
+      && !S.historial.some(h => h.jornada === j.id && h.jugadora === t.jugadora));
+    if (sin.length) avisos.push(`${j.id} figura como procesada pero falta la revisión de ${sin.map(t => nombreDe(t.jugadora)).join(', ')}`);
+  }
+  return avisos;
+}
+
 function vAdmin(){
   if (!S.admin){ S.vista='jornada'; return render(); }
   const j = S.jornadas.find(x => x.id === S.jSel) || proximaJornada();
 
+  const incidencias = comprobarHandicaps();
   main.innerHTML = `
   <div class="card flat"><div class="eyebrow">Administración</div>
     <p class="small muted" style="margin:4px 0 0">Tarjetas, hándicaps, calendario y jugadoras.</p></div>
+
+  ${incidencias.length ? `<div class="card" style="border:2px solid var(--rojo);background:var(--rojo-soft)">
+      <div class="eyebrow" style="color:var(--rojo)">Hándicaps que no cuadran</div>
+      <ul style="margin:6px 0 0;padding-left:18px;font-size:14px">${incidencias.map(a => `<li>${esc(a)}</li>`).join('')}</ul>
+      <p class="small" style="margin:10px 0 0"><strong>No proceséis más jornadas</strong> hasta que esté corregido. Avisa a Fernando.</p>
+    </div>`
+    : `<div class="note" style="margin-bottom:14px">✓ Control de hándicaps: el historial y los hándicaps actuales cuadran.</div>`}
 
   <details class="acc" open><summary>Tarjetas y resultados</summary><div>
     ${htmlTarjetas()}
